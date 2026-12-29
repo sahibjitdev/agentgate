@@ -1,0 +1,8 @@
+:root {
+  --ag-brand: #0d6efd;
+  --ag-surface: #f6f8fa;
+}
+
+body {
+  background-color: var(--ag-surface);
+}

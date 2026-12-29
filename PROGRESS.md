@@ -11,9 +11,9 @@ Status legend: `[ ]` not started · `[~]` in progress / partial · `[x]` done ·
 
 | Field | Value |
 |---|---|
-| Current phase | Phase 1 — **complete**. Phase 2 not started. |
-| Next action | Phase 2 task 2.1 — `services/secretScanner.js` + `tests/secretScanner.test.js` (TDD) |
-| Last verified | `server: npm test` → 4 files, 27/27 passed · `npm run seed` ×2 → 2nd run inserted 0 · live `GET /api/health` → `{"status":"ok","database":"connected"}` · `client: npm run build` → success |
+| Current phase | Phase 2 — **complete**. Phase 3 not started. |
+| Next action | Phase 3 task 3.1 — `services/toolExecutor.js` (allow-listed sandbox tools + zod schemas) |
+| Last verified | `server: npm test` → 8 files, 60/60 passed · pure services verified zero DB/HTTP imports |
 | Blockers | None |
 | Last updated | 2026-12-29 |
 
@@ -55,10 +55,10 @@ Status legend: `[ ]` not started · `[~]` in progress / partial · `[x]` done ·
 - [x] 1.9 Client scaffold + build passes
 
 ### Phase 2 — Pure Security Services (TDD)
-- [ ] 2.1 `secretScanner` + tests
-- [ ] 2.2 `policyEngine` + tests
-- [ ] 2.3 `anomalyMonitor` + tests
-- [ ] 2.4 `mcpAdapter` + tests
+- [x] 2.1 `secretScanner` + tests
+- [x] 2.2 `policyEngine` + tests
+- [x] 2.3 `anomalyMonitor` + tests
+- [x] 2.4 `mcpAdapter` + tests
 - [x] 2.5 utils tests (`tests/utils.test.js`, done early in Phase 1)
 
 ### Phase 3 — Snapshot Rollback, Executor & Proxy Pipeline
@@ -117,3 +117,17 @@ Status legend: `[ ]` not started · `[~]` in progress / partial · `[x]` done ·
 - **Verification:** `npm test` 27/27 passed; `npm run seed` run 1 inserted 3 agents/1 config/6 rules/5 records/3 files, run 2 inserted 0 (exit 0); live `GET /api/health` → 200 `{"status":"ok"}`; `npm run build` (vite 8.4.6) succeeded; `npm audit` 0 vulnerabilities both packages.
 - **Decisions/assumptions:** Seeded 3 agents (2 samples + `simulator-agent` per G8). `/api/health` returns 503 `degraded` when DB disconnected. Health/404 responses: health keeps `{ status }` shape per CLAUDE.md done-criterion; errors use `{ error: { code, message } }`. `reviewNote` added to ActionLog mutable fields to store HITL `note`.
 - **Next:** Phase 2 task 2.1.
+
+### 2026-12-29 — Phase 2, tasks 2.1–2.4 (complete)
+- **Done:** Implemented all 4 pure, zero-I/O security services (`secretScanner`, `policyEngine`, `anomalyMonitor`, `mcpAdapter`) and their Vitest unit test suites.
+- **Files changed:**
+  - server services: `src/services/{secretScanner,policyEngine,anomalyMonitor,mcpAdapter}.js`
+  - server tests: `tests/{secretScanner.test,policyEngine.test,anomalyMonitor.test,mcpAdapter.test}.js`
+  - root: `PROGRESS.md`
+- **Verification:** `cd server && npm test` → 8 test files passed, 60/60 tests passed; import grep confirmed zero `mongoose`/`axios`/`fetch`/network/filesystem imports in `src/services/*.js`.
+- **Decisions/assumptions:**
+  - `secretScanner`: separates `.env` path detection (`hasEnvPath`) from secret/PII payload findings (`hasSecrets`); fails closed by redacting and flagging branches that hit circular references, max depth (64), max nodes (10,000), or max string length (256 KiB).
+  - `policyEngine`: validates/compiles regex patterns (<= 512 chars) on all active rules up front so a malformed active rule fails closed (`BLOCK`) even if its tool filter wouldn't have matched; enforces `BLOCK > FLAG > ALLOW` across all matched rules sorted by `priority` ascending.
+  - `anomalyMonitor`: evaluates loop threshold first (`423`, `shouldQuarantine: true`), then sliding-window rate cap (`429`), then projected budget cap (`429`, with `1e-9` float tolerance).
+  - `mcpAdapter`: supports 3-segment dot names (`db.records.read`), slash/colon names (`db.records/read`), and tool name + `arguments.action`; returns standard JSON-RPC 2.0 `-32600`, `-32601`, `-32602` error envelopes without throwing.
+- **Next:** Phase 3 task 3.1 (`services/toolExecutor.js`).

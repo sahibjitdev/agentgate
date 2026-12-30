@@ -1,90 +1,114 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import apiClient, { isRequestCanceled } from './api/client.js';
+import {
+  fetchKillSwitch,
+  fetchLogStats,
+  isRequestCanceled,
+  updateKillSwitchRequest,
+} from './api/client.js';
+import Navbar from './components/Navbar.jsx';
+import Agents from './pages/Agents.jsx';
+import Approvals from './pages/Approvals.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+import Policies from './pages/Policies.jsx';
+import Simulator from './pages/Simulator.jsx';
+import Snapshots from './pages/Snapshots.jsx';
 
-function SystemStatus() {
-  const [health, setHealth] = useState({ state: 'loading', data: null, error: null });
+export default function App() {
+  const [pendingApprovals, setPendingApprovals] = useState(0);
+  const [killSwitch, setKillSwitch] = useState({ killSwitchActive: false, reason: null });
+  const [killSwitchBusy, setKillSwitchBusy] = useState(false);
+  const [globalError, setGlobalError] = useState(null);
 
-  const loadHealth = useCallback(async (signal) => {
-    setHealth((previous) => ({ ...previous, state: 'loading', error: null }));
+  const syncHeaderState = useCallback(async (signal) => {
     try {
-      const { data } = await apiClient.get('/health', { signal });
-      setHealth({ state: 'ready', data, error: null });
-    } catch (error) {
-      if (isRequestCanceled(error)) return;
-      setHealth({ state: 'error', data: null, error: error.message });
+      const [stats, ks] = await Promise.all([fetchLogStats({}, signal), fetchKillSwitch(signal)]);
+      setPendingApprovals(stats.kpis.pendingApprovals ?? 0);
+      setKillSwitch(ks);
+    } catch (err) {
+      if (isRequestCanceled(err)) return;
+      // Individual pages render their own inline error states; avoid noisy duplicates on load.
     }
   }, []);
 
   useEffect(() => {
     const controller = new AbortController();
-    loadHealth(controller.signal);
+    syncHeaderState(controller.signal);
     return () => controller.abort();
-  }, [loadHealth]);
+  }, [syncHeaderState]);
+
+  const handleToggleKillSwitch = async () => {
+    setKillSwitchBusy(true);
+    setGlobalError(null);
+    try {
+      const nextState = !killSwitch.killSwitchActive;
+      const updated = await updateKillSwitchRequest({
+        killSwitchActive: nextState,
+        reason: nextState ? 'Operator engaged kill switch from Command Center' : null,
+      });
+      setKillSwitch(updated);
+    } catch (err) {
+      setGlobalError(err.message);
+    } finally {
+      setKillSwitchBusy(false);
+    }
+  };
+
+  const handleStatsLoaded = useCallback((kpis) => {
+    if (kpis) {
+      setPendingApprovals(kpis.pendingApprovals ?? 0);
+      setKillSwitch((prev) => ({ ...prev, killSwitchActive: Boolean(kpis.killSwitchActive) }));
+    }
+  }, []);
 
   return (
-    <div className="card shadow-sm">
-      <div className="card-body">
-        <div className="d-flex justify-content-between align-items-center mb-3">
-          <h2 className="h5 mb-0">API status</h2>
-          <button
-            type="button"
-            className="btn btn-outline-primary btn-sm"
-            onClick={() => loadHealth()}
-            disabled={health.state === 'loading'}
-          >
-            Refresh
-          </button>
-        </div>
+    <div className="d-flex flex-column min-vh-100">
+      <Navbar
+        pendingApprovals={pendingApprovals}
+        killSwitchActive={Boolean(killSwitch?.killSwitchActive)}
+        killSwitchBusy={killSwitchBusy}
+        onToggleKillSwitch={handleToggleKillSwitch}
+      />
 
-        {health.state === 'loading' && (
-          <div className="d-flex align-items-center gap-2 text-secondary">
-            <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true" />
-            Checking backend health…
+      {killSwitch?.killSwitchActive && (
+        <div className="bg-danger text-white py-2 px-3 small fw-semibold text-center">
+          GLOBAL KILL SWITCH ACTIVE — Every inbound REST & MCP agent tool call is currently rejected with HTTP 423 Locked.
+        </div>
+      )}
+
+      <main className="container-fluid py-4 flex-grow-1" style={{ maxWidth: 1440 }}>
+        {globalError && (
+          <div className="alert alert-danger alert-dismissible" role="alert">
+            {globalError}
+            <button
+              type="button"
+              className="btn-close"
+              aria-label="Close"
+              onClick={() => setGlobalError(null)}
+            />
           </div>
         )}
 
-        {health.state === 'error' && (
-          <div className="alert alert-danger mb-0" role="alert">
-            {health.error}
-          </div>
-        )}
-
-        {health.state === 'ready' && (
-          <dl className="row mb-0">
-            <dt className="col-sm-4">Status</dt>
-            <dd className="col-sm-8">
-              <span className="badge text-bg-success">{health.data.status}</span>
-            </dd>
-            <dt className="col-sm-4">Database</dt>
-            <dd className="col-sm-8">{health.data.database}</dd>
-            <dt className="col-sm-4">Uptime</dt>
-            <dd className="col-sm-8">{health.data.uptimeSeconds}s</dd>
-          </dl>
-        )}
-      </div>
-    </div>
-  );
-}
-
-export default function App() {
-  return (
-    <>
-      <nav className="navbar navbar-dark bg-dark">
-        <div className="container-fluid">
-          <span className="navbar-brand fw-semibold">AgentGate</span>
-        </div>
-      </nav>
-      <main className="container-fluid py-4">
-        <div className="row justify-content-center">
-          <div className="col-12 col-md-8 col-lg-6">
-            <Routes>
-              <Route path="/" element={<SystemStatus />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </div>
-        </div>
+        <Routes>
+          <Route path="/" element={<Dashboard onStatsLoaded={handleStatsLoaded} />} />
+          <Route path="/approvals" element={<Approvals onQueueChanged={() => syncHeaderState()} />} />
+          <Route
+            path="/agents"
+            element={
+              <Agents
+                killSwitch={killSwitch}
+                killSwitchBusy={killSwitchBusy}
+                onToggleKillSwitch={handleToggleKillSwitch}
+                onStateChanged={() => syncHeaderState()}
+              />
+            }
+          />
+          <Route path="/snapshots" element={<Snapshots onRestored={() => syncHeaderState()} />} />
+          <Route path="/policies" element={<Policies />} />
+          <Route path="/simulator" element={<Simulator onRunCompleted={() => syncHeaderState()} />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
       </main>
-    </>
+    </div>
   );
 }

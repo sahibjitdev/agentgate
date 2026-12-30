@@ -53,4 +53,106 @@ apiClient.interceptors.response.use(
 /** @param {unknown} error */
 export const isRequestCanceled = (error) => axios.isCancel(error);
 
+// --- Typed endpoint wrappers (all route through the shared apiClient) ---
+
+export async function fetchHealth(signal) {
+  const { data } = await apiClient.get('/health', { signal });
+  return data;
+}
+
+export async function fetchLogStats(params = {}, signal) {
+  const { data } = await apiClient.get('/logs/stats', { params, signal });
+  return data.data;
+}
+
+export async function fetchLogs(params = {}, signal) {
+  const { data } = await apiClient.get('/logs', { params, signal });
+  return { items: data.data, meta: data.meta };
+}
+
+export async function fetchAgents(signal) {
+  const { data } = await apiClient.get('/agents', { signal });
+  return data.data;
+}
+
+export async function createAgentRequest(payload) {
+  const { data } = await apiClient.post('/agents', payload);
+  return data.data; // { agent, apiKey }
+}
+
+export async function quarantineAgentRequest(agentId, payload) {
+  const { data } = await apiClient.patch(`/agents/${agentId}/quarantine`, payload);
+  return data.data;
+}
+
+export async function rotateAgentKeyRequest(agentId) {
+  const { data } = await apiClient.post(`/agents/${agentId}/rotate-key`);
+  return data.data; // { agent, apiKey }
+}
+
+export async function fetchKillSwitch(signal) {
+  const { data } = await apiClient.get('/agents/kill-switch', { signal });
+  return data.data;
+}
+
+export async function updateKillSwitchRequest(payload) {
+  const { data } = await apiClient.patch('/agents/kill-switch', payload);
+  return data.data;
+}
+
+export async function fetchApprovals(params = { status: 'pending' }, signal) {
+  const { data } = await apiClient.get('/approvals', { params, signal });
+  return { items: data.data, meta: data.meta };
+}
+
+export async function submitApprovalDecision(logId, payload) {
+  const { data } = await apiClient.post(`/approvals/${logId}/decision`, payload);
+  return data.data;
+}
+
+export async function fetchRollbacks(params = {}, signal) {
+  const { data } = await apiClient.get('/rollbacks', { params, signal });
+  return { items: data.data, meta: data.meta };
+}
+
+export async function previewRollbackRequest(snapshotId, signal) {
+  const { data } = await apiClient.get(`/rollbacks/${snapshotId}/preview`, { signal });
+  return data.data;
+}
+
+export async function restoreRollbackRequest(snapshotId, payload = {}) {
+  const { data } = await apiClient.post(`/rollbacks/${snapshotId}/restore`, payload);
+  return data.data;
+}
+
+export async function fetchPolicies(signal) {
+  const { data } = await apiClient.get('/policies', { signal });
+  return data.data;
+}
+
+export async function createPolicyRequest(payload) {
+  const { data } = await apiClient.post('/policies', payload);
+  return data.data;
+}
+
+export async function updatePolicyRequest(policyId, payload) {
+  const { data } = await apiClient.patch(`/policies/${policyId}`, payload);
+  return data.data;
+}
+
+export async function deletePolicyRequest(policyId) {
+  const { data } = await apiClient.delete(`/policies/${policyId}`);
+  return data.data;
+}
+
+export async function fetchSimulatorScenarios(signal) {
+  const { data } = await apiClient.get('/simulator/scenarios', { signal });
+  return data.data;
+}
+
+export async function runSimulatorScenario(scenarioId) {
+  const { data } = await apiClient.post('/simulator/run', { scenarioId });
+  return data.data;
+}
+
 export default apiClient;
